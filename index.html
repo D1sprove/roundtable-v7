@@ -29,7 +29,7 @@ label{display:block;margin:12px 0 6px;color:var(--muted)}input,textarea,button{f
 <main>
 <section class="lobby" id="lobby">
 <h1 id="welcome">组一桌吧</h1><p id="intro">建一个房间，发链接邀请同学加入。</p>
-<section><h2>玩家账号</h2><p id="who"></p><form id="auth"><label for="accountName">账号</label><input id="accountName" autocomplete="username" required><label for="password">密码（至少 10 字符）</label><input id="password" type="password" autocomplete="current-password" required><button value="login">登录</button><button value="register">注册</button></form><div id="myRooms"></div></section><form id="entry"><div id="presetField"><label for="preset">世界观</label><select id="preset"><option value="shrek">斗罗大陆 · 史莱克同期新生</option><option value="custom">自定义世界</option></select></div><div id="titleField"><label for="title">房间名称</label><input id="title" maxlength="40" required></div><label for="name">你的昵称</label><input id="name" maxlength="20" required><button id="enter">创建房间</button></form>
+<section><h2>玩家账号</h2><p id="who"></p><form id="auth"><label for="accountName">账号</label><input id="accountName" autocomplete="username" required><label for="password">密码（至少 10 字符）</label><input id="password" type="password" autocomplete="current-password" required><button value="login">登录</button><button value="register">注册</button></form><div id="myRooms"></div></section><form id="entry"><div id="presetField"><label for="preset">世界观</label><select id="preset"><option value="shrek">斗罗大陆 · 史莱克同期新生</option><option value="awakening">六岁觉醒 · 十六幕成长传奇</option><option value="legend">史莱克传奇 · 五幕爽文短篇</option><option value="custom">自定义世界</option></select></div><div id="titleField"><label for="title">房间名称</label><input id="title" maxlength="40" required></div><label for="name">你的昵称</label><input id="name" maxlength="20" required><button id="enter">创建房间</button></form>
 </section>
 <button id="logout" hidden>退出账号</button><div id="room" hidden><button id="bind" hidden>绑定当前旧角色到已登录账号</button><a href="/">返回账号与房间列表</a>
 <div class="heading"><h1 id="roomTitle"></h1><p id="round"></p></div>
@@ -56,7 +56,7 @@ label{display:block;margin:12px 0 6px;color:var(--muted)}input,textarea,button{f
 <section class="members"><h2>队伍成员</h2><div id="members"></div></section>
 <section><h2>房间记录</h2><div id="log" role="log" aria-label="房间记录" tabindex="0"></div><form id="chatForm"><input id="chat" aria-label="聊天消息" placeholder="发条消息…" maxlength="1000" required><button>发送</button></form></section>
 <section id="campaignPanel">
-<h2>战役与时间线</h2><details id="eventDesk"><summary>GM 事件工坊</summary><form id="eventForm"><label for="theme">事件主题</label><input id="theme" maxlength="120" value="与本幕相关的意外求助" required><button>生成事件草案</button></form><p id="proposal"></p><button id="acceptEvent">采用并发布到本轮</button></details><p id="campaignStatus"></p>
+<h2>战役与时间线</h2><details id="novel" hidden><summary>阅读本团短篇</summary><div class="world-view" id="pages"></div><button id="exportNovel" type="button">下载短篇 TXT</button></details><details id="eventDesk"><summary>GM 事件工坊</summary><form id="eventForm"><label for="theme">事件主题</label><input id="theme" maxlength="120" value="与本幕相关的意外求助" required><button>生成事件草案</button></form><p id="proposal"></p><button id="acceptEvent">采用并发布到本轮</button></details><p id="campaignStatus"></p>
 <form id="difficultyForm"><label for="difficulty">检定难度</label><select id="difficulty"><option value="easy">轻松 · 10</option><option value="standard">标准 · 13</option><option value="hard">硬核 · 16</option></select><button>保存难度</button></form>
 <details><summary>已记录的事件</summary><ol id="chronicleList"></ol></details>
 <form id="chronicleForm">
@@ -158,8 +158,15 @@ function render(state) {
   if (!current) {
     el('world').value = state.world;
     el('notes').value = state.privateNotes || '';
-    if (state.campaign) el('level').value = 21;
+    if (state.campaign) el('level').value = state.legendTitles ? 30 : 21;
+    if(state.legendTitles) {el('level').readOnly=true;el('draftIdea').value='为我原创一位30级天才魂师，设计招牌能力、付出的代价和与唐三争夺战术主导权的理由。';}
     el('plan').value = state.plan;
+    if(state.campaign?.mode==='awakening') {
+      el('level').value=10;
+      el('draftIdea').value='设计一个六岁觉醒的天才魂师：童年牵挂、武魂异象、与生俱来的本领和局限。现在没有魂环。';
+      for(const key of ['ring1','ring2']) {el(key).hidden=true;document.querySelector('label[for="'+key+'"]').hidden=true;}
+      document.querySelector('label[for="technique"]').textContent='觉醒天赋与限制（尚无魂技）';
+    }
     const card = state.members.find(member => member.id === state.me.id)?.card;
     if (card) {
       el('characterName').value = card.name;
@@ -190,8 +197,15 @@ function render(state) {
   if(others.some(member=>member.id===target)) el('supportTarget').value=target;
   if(roundChanged || !dirty) el('posture').value = state.me.posture;
   el('power').textContent = '检定 = d20 + 所选属性 + 每20级1点修为 + 姿态与协同修正 − 疲劳。本轮疲劳：' + state.me.fatigue;
+  el('novel').hidden=!state.legendTitles;
+  if(state.legendTitles) {
+    el('pages').textContent=[state.title,...state.chapters.map((ch,i)=>'第'+(i+1)+'章　'+ch.title+'\n\n'+ch.text)].join('\n\n');
+    el('exportNovel').disabled=!state.chapters.length;
+    el('power').textContent+=' 传奇天赋加值 +'+(2+state.campaign.stage)+'。';
+    el('advance').textContent=state.campaign.stage===state.legendTitles.length-1?'结算终章并完成故事':'结算本幕并进入下一章';
+  }
   el('campaignCard').hidden = !state.campaign;
-  const stages = ['入学试训与失踪名册','学院训练与斗魂调查','资格赛与幕后交锋'];
+  const stages = state.legendTitles || ['入学试训与失踪名册','学院训练与斗魂调查','资格赛与幕后交锋'];
   el('campaignStatus').textContent = state.campaign ?
     (state.campaign.finished ? '战役已完结' : stages[state.campaign.stage]) + ' · ' + state.campaign.objective : '自定义或旧版战役';
   el('difficultyForm').hidden = !state.me.host;
@@ -199,8 +213,8 @@ function render(state) {
   el('chronicleForm').hidden = state.setup;
   for (const option of el('eventKind').options) {
     option.disabled = option.hasAttribute('data-host') && (!state.me.host || !!state.campaign?.finished);
-    if (option.value === 'advance') option.disabled ||= !state.campaign || state.campaign.stage === 2;
-    if (option.value === 'ending') option.disabled ||= state.campaign?.stage !== 2;
+    if (option.value === 'advance') option.disabled ||= !!state.legendTitles || !state.campaign || state.campaign.stage === 2;
+    if (option.value === 'ending') option.disabled ||= !!state.legendTitles || state.campaign?.stage !== 2;
   }
   if (el('eventKind').selectedOptions[0]?.disabled) el('eventKind').value = 'personal';
   el('eventKind').onchange();
@@ -317,6 +331,10 @@ async function accountView(){
 accountView().catch(error=>el('feedback').textContent=error.message);
 el('auth').onsubmit=event=>{event.preventDefault();run(event.submitter,async()=>{await request('/api/'+event.submitter.value,{name:el('accountName').value,password:el('password').value});location.reload();});};
 el('logout').onclick=()=>run(el('logout'),async()=>{await request('/api/logout',{});location.assign('/');});
+el('exportNovel').onclick=()=>{
+  const url=URL.createObjectURL(new Blob(['\uFEFF',el('pages').textContent],{type:'text/plain;charset=utf-8'}));
+  const link=document.createElement('a');link.href=url;link.download='史莱克传奇.txt';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
 el('action').oninput = () => { dirty = true; };
 el('approach').onchange = () => { dirty = true; };
 for (const [id, operation, input] of [

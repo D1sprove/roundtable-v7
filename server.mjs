@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { randomBytes, createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { campaign, difficulties, stages } from './campaign.mjs';
+import { campaign, difficulties, stages, legend, awakening, chaptersFor } from './campaign.mjs';
 import { readFileSync } from 'node:fs';
 import { aiModel, consultScene, describeAIError, discussSetup, draftCard, initialCharacter, resolveRound, reviewScene } from './gm.mjs';
 
@@ -39,7 +39,8 @@ function checkFor(room, player) {
   const fatigue = room.fatigue?.[player.id] || 0;
   const helpers = room.players.filter(p => p.id !== player.id && room.actions[p.id] && room.postures?.[p.id] === 'assist' && room.supportTargets?.[p.id] === player.id);
   const teamwork = helpers.length ? 2 : 0;
-  const bonus = player.card.stats[index] + tier + teamwork + (posture === 'burst' ? 3 : posture === 'assist' ? -1 : 0) - fatigue;
+  const mastery = room.chapters ? 2 + room.campaign.stage : 0;
+  const bonus = mastery + player.card.stats[index] + tier + teamwork + (posture === 'burst' ? 3 : posture === 'assist' ? -1 : 0) - fatigue;
   const difficulty = difficulties[room.difficulty || 'standard'];
   return {attribute: attributes[index], posture, fatigue, tier, teamwork, roll, bonus, total: roll + bonus, difficulty, success: roll + bonus >= difficulty};
 }
@@ -62,6 +63,7 @@ function snapshot(room, me) {
     members: room.players.map(({id, name, host, card}) => ({
       id, name, host, card, ready: !!room.actions[id], online: online(room, id)
     })),
+    chapters:room.chapters || [], legendTitles:room.chapters ? chaptersFor(room).map(ch=>ch[0]) : null,
     campaign: room.campaign || null, difficulty: room.difficulty || 'standard',
     chronicle: (room.chronicle || []).filter(event => !event.player || event.player === me.id).slice(-40),
     bound: !!me.account, encounter: me.host ? room.eventDraft || null : null,
@@ -175,7 +177,9 @@ export const server = http.createServer(async (req, res) => {
       const title = nickname(input?.title, 40, '房间名称');
       const name = nickname(input?.name, 20, '昵称');
       const room = {id: random(), title, round: 1, revision: 0, setup: true, players: [], actions: {}, messages: []};
-      if (input?.preset !== 'custom') Object.assign(room, {world:campaign.world, plan:campaign.plan, campaign:{stage:0, objective:campaign.objective}});
+      if (input?.preset === 'awakening') Object.assign(room,{world:awakening.world,plan:awakening.plan,campaign:{mode:'awakening',stage:0,objective:awakening.objective},chapters:[]});
+      else if (input?.preset === 'legend') Object.assign(room,{world:legend.world,plan:legend.plan,campaign:{mode:'legend',stage:0,objective:legend.objective},chapters:[]});
+      else if (input?.preset !== 'custom') Object.assign(room, {world:campaign.world, plan:campaign.plan, campaign:{stage:0, objective:campaign.objective}});
       return addPlayer(room, name, true, req, res);
     }
     const route = /^\/api\/r\/([a-f0-9]{36})(?:\/(join|events|chat|action|advance|settings|archive|objection|world|card|draft|discuss|start|chronicle|notes|consult|difficulty|encounter|accept|bind))?$/.exec(path);
@@ -282,6 +286,7 @@ export const server = http.createServer(async (req, res) => {
       if (kind === 'advance' || kind === 'ending') {
         if (Object.keys(room.actions).length) fail(409, '请先结算大家已提交的行动');
         if (!room.campaign) fail(409, '该房间没有预设战役');
+        if (room.chapters) fail(409,'传奇模式随行动结算自动换幕');
         const final = room.campaign.stage === stages.length - 1;
         if (final !== (kind === 'ending')) fail(409, final ? '请提交最终结局' : '请先完成当前幕');
         if (final) room.campaign.finished = true;
@@ -331,22 +336,24 @@ export const server = http.createServer(async (req, res) => {
           technique: nickname(input.technique, 200, '代表魂技或能力'), level, stats};
         if (room.campaign) {
           if (room.players.some(player => player.id !== me.id && player.card?.name === me.card.name)) fail(400, '请使用不同的角色名');
-          if (level < 21 || level > 25) fail(400, '史莱克开局魂力为 21–25 级');
+          if (room.campaign.mode === 'awakening' && level !== 10) fail(400,'觉醒模式从先天魂力10级开始');
+          if (room.campaign.mode === 'legend' && level !== 30) fail(400,'传奇开局为30级双环，第三环尚待突破');
+          if (!room.chapters && (level < 21 || level > 25)) fail(400, '史莱克开局魂力为 21–25 级');
           me.card.background = nickname(input.background, 800, '入学前经历');
           me.card.goal = nickname(input.goal, 300, '个人目标与牵挂');
-          me.card.rings = [input.ring1,input.ring2].map((value, i) => ({
+          me.card.rings = room.campaign.mode === 'awakening' ? [] : [input.ring1,input.ring2].map((value, i) => ({
             source: '建卡经历', story: nickname(value, 400, '第 ' + (i+1) + ' 魂环的来源与经历')
           }));
         }
       } else if (operation === 'start') {
         if (!room.world || !room.plan || room.players.some(player => !player.card)) fail(409, '请确认世界观、开局约定和全员角色卡');
-        if (room.campaign && room.players.some(player => !player.card.background || player.card.rings?.length !== 2))
+        if (room.campaign && room.players.some(player => !player.card.background || player.card.rings?.length !== (room.campaign.mode === 'awakening' ? 0 : 2)))
           fail(409, '请全员补齐人物背景和两个起始魂环的经历');
         room.setup = false;
-        if (room.campaign) (room.chronicle ??= []).push({kind:'event', when:'开学试训日', text:campaign.opening, round:1});
+        if (room.campaign) (room.chronicle ??= []).push({kind:'event', when:room.campaign.mode==='awakening'?'六岁 · 觉醒日':'开学试训日', text:room.chapters ? chaptersFor(room)[0][2] : campaign.opening, round:1});
         room.suggestions = room.players.map(player => ({id:player.id,
           text:'先根据开局约定观察局势，再考虑如何用「' + player.card.spirit + '」帮助队友。'}));
-        addMessage('result', '开团约定', room.campaign ? room.plan + '\n\n' + campaign.opening : room.plan);
+        addMessage('result', '开团约定', room.campaign ? room.plan + '\n\n' + (room.chapters ? chaptersFor(room)[0][2] : campaign.opening) : room.plan);
       } else {
         if (!aiModel) fail(409, '请先配置 AI 主持');
         const question = nickname(input?.text, 600, '剧情提问');
@@ -419,6 +426,7 @@ export const server = http.createServer(async (req, res) => {
         room.approaches ??= {};
         room.approaches[me.id] = approach;
       } else {
+        if (room.chapters && !Object.values(room.actions).some(Boolean)) fail(409,'至少提交一项行动后再推进章节');
         const roster = room.players.map(player => ({
           card: player.card, check: checkFor(room, player),
           id: player.id, name: player.name, action: room.actions[player.id] || null,
@@ -446,6 +454,16 @@ export const server = http.createServer(async (req, res) => {
             text: result.narrative, time: archive.savedAt});
           latest.messages = latest.messages.slice(-100);
           latest.latestArchive = archive;
+          if(latest.chapters) {
+            const stage=latest.campaign.stage;
+            const legendChapters=chaptersFor(latest);
+            latest.chapters.push({title:legendChapters[stage][0],text:archive.narrative,round:archive.round});
+            if(stage===legendChapters.length-1) latest.campaign.finished=true;
+            else {
+              latest.campaign.stage++;
+              latest.messages.push({id:random(),type:'result',author:legendChapters[stage+1][0],text:legendChapters[stage+1][2],time:archive.savedAt});
+            }
+          }
           if (latest.campaign) (latest.chronicle ??= []).push({kind:'round', when:input?.when?.slice?.(0,80) || '第 ' + latest.round + ' 轮', text:result.narrative, round:latest.round});
           latest.round++;
           latest.actions = {};
