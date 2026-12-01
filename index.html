@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>圆桌 · 多人跑团</title>
+<style>
+:root{color-scheme:dark;--bg:#111517;--panel:#1b2124;--line:#354044;--muted:#adbbbc;--accent:#b9e4ad;color:#f1f3eb;font:16px system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 80% 0,#293a32,transparent 55%),var(--bg);min-height:100vh}
+header{border-bottom:1px solid var(--line);padding:16px max(20px,calc((100vw - 1160px)/2));display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brand{display:flex;gap:9px;align-items:center;font-weight:750;color:var(--accent);text-decoration:none}.mark{font-size:27px}
+main{max-width:1200px;margin:auto;padding:34px 20px}h1{font-size:clamp(30px,6vw,50px);line-height:1.15;margin:0 0 12px;overflow-wrap:anywhere}h2{font-size:17px;margin:0 0 16px}p,small{color:var(--muted)}p{line-height:1.6}small{font-size:14px}
+section{border:1px solid var(--line);background:var(--panel);border-radius:16px;padding:20px;min-width:0}
+.lobby{max-width:480px;margin:8vh auto}.grid{display:grid;grid-template-columns:200px minmax(0,1fr) 280px;gap:16px;align-items:start}.heading{margin-bottom:26px}.heading p{margin:0}
+label{display:block;margin:12px 0 6px;color:var(--muted)}input,textarea,button{font:inherit;border-radius:9px}input,textarea{display:block;background:#121719;color:inherit;border:1px solid #465455;width:100%;padding:11px}textarea{min-height:100px;resize:vertical}button{border:1px solid transparent;background:var(--accent);color:#17271a;font-weight:700;padding:10px 14px;cursor:pointer}button:disabled{opacity:.55;cursor:default}.secondary{background:transparent;color:var(--accent);border-color:#657b65}.lobby button,#actionForm button,#advance{margin-top:14px;width:100%}
+#chatForm{display:flex;gap:8px;margin-top:12px}#log{height:clamp(230px,47vh,540px);overflow:auto;overscroll-behavior:contain;padding-right:6px}.message{padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.message p{margin:4px 0;color:inherit;white-space:pre-wrap}.result{color:var(--accent);background:#253229;border-radius:8px;padding:10px;margin:8px 0}.member{display:flex;justify-content:space-between;gap:8px;margin:10px 0;overflow-wrap:anywhere}.member small{white-space:nowrap}.error{color:#ffb8a8;min-height:1.4em}.saved{color:var(--accent)}[hidden]{display:none!important}
+@media(max-width:850px){.grid{grid-template-columns:minmax(0,1fr) 260px}.members{grid-column:1/-1}.members #members{display:flex;flex-wrap:wrap;gap:6px 20px}}
+@media(max-width:610px){.grid{grid-template-columns:1fr}main{padding-top:24px}section{padding:16px}}
+#chatForm button{white-space:nowrap}.member{flex-wrap:wrap}.member small{white-space:normal}
+.archive{margin-top:16px}.archive details{border-top:1px solid var(--line);padding:12px 0}
+.archive summary{cursor:pointer}.archive dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px}
+.archive dt{color:var(--muted)}.archive dd{margin:0;overflow-wrap:anywhere}
+.archive form{display:flex;gap:8px;align-items:end;flex-wrap:wrap}.archive form button{white-space:nowrap}
+.toggle{display:flex;gap:8px;align-items:center}.toggle input{width:auto}
+.objection{border-left:3px solid #deb47e;padding-left:10px}.review{margin-top:16px}.review summary{cursor:pointer;color:#f0c99a}.review button{margin-top:10px;width:100%}
+.prep{margin-bottom:16px}.prep form{margin:14px 0}.prep button{margin-top:10px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));gap:8px}
+.world-view{white-space:pre-wrap;overflow-wrap:anywhere}select{width:100%;padding:10px;font:inherit;background:#121719;color:inherit;border:1px solid #465455;border-radius:9px}
+@media(max-width:610px){header{flex-wrap:wrap}#log{height:36vh}}
+</style>
+<header><a class="brand" href="/"><span class="mark" aria-hidden="true">◈</span>圆桌</a><small id="connection" role="status"></small><button class="secondary" id="invite" hidden>复制邀请链接</button></header>
+<main>
+<section class="lobby" id="lobby">
+<h1 id="welcome">组一桌吧</h1><p id="intro">建一个房间，发链接邀请同学加入。</p>
+<section><h2>玩家账号</h2><p id="who"></p><form id="auth"><label for="accountName">账号</label><input id="accountName" autocomplete="username" required><label for="password">密码（至少 10 字符）</label><input id="password" type="password" autocomplete="current-password" required><button value="login">登录</button><button value="register">注册</button></form><div id="myRooms"></div></section><form id="entry"><div id="presetField"><label for="preset">世界观</label><select id="preset"><option value="shrek">斗罗大陆 · 史莱克同期新生</option><option value="custom">自定义世界</option></select></div><div id="titleField"><label for="title">房间名称</label><input id="title" maxlength="40" required></div><label for="name">你的昵称</label><input id="name" maxlength="20" required><button id="enter">创建房间</button></form>
+</section>
+<button id="logout" hidden>退出账号</button><div id="room" hidden><button id="bind" hidden>绑定当前旧角色到已登录账号</button><a href="/">返回账号与房间列表</a>
+<div class="heading"><h1 id="roomTitle"></h1><p id="round"></p></div>
+<section class="prep" id="prep">
+<h2>开团准备</h2>
+<form id="worldForm"><label for="world">世界观设定</label><textarea id="world" maxlength="4000" placeholder="时代、地点、阵营、队伍起始等级，以及你们约定的限制" required></textarea>
+<label for="plan">确认后的开局约定</label><textarea id="plan" maxlength="2000" placeholder="和 GM 聊完后，把大家同意的开场和共同目标填在这里"></textarea><button>保存设定</button></form>
+<form id="draftForm"><h2>和 GM 共创角色卡</h2><label for="draftIdea">角色构想或修改意见</label><textarea id="draftIdea" maxlength="600" placeholder="例如：设计一名用铃声侦察的辅助系魂师" required></textarea><button>生成或修改草稿</button><p id="draftAdvice" role="status"></p></form>
+<form id="cardForm"><h2>我的魂师卡</h2><label for="characterName">角色名</label><input id="characterName" maxlength="24" required>
+<label for="spirit">武魂</label><input id="spirit" maxlength="50" required>
+<label for="level">魂力等级</label><input id="level" type="number" min="1" max="99" value="10" required>
+<label for="technique">代表魂技或能力</label><textarea id="technique" maxlength="200" placeholder="写名称、效果和限制" required></textarea>
+<div id="campaignCard" hidden>
+<label for="background">我在这段历史里做过什么</label><textarea id="background" maxlength="800" placeholder="入学前亲历过哪件事？给谁留下了什么后果？"></textarea>
+<label for="goal">个人目标与牵挂</label><textarea id="goal" maxlength="300"></textarea>
+<label for="ring1">第一魂环的来源与经历</label><textarea id="ring1" maxlength="400"></textarea>
+<label for="ring2">第二魂环的来源与经历</label><textarea id="ring2" maxlength="400"></textarea></div>
+<p>五项属性各 0–5 点，总计 10 点。</p><div class="stats" id="stats"></div><button>保存角色卡</button></form>
+<form id="discussForm"><label for="discussion">和 AI GM 讨论开局</label><textarea id="discussion" maxlength="600" placeholder="例如：我们怎么组成队伍？能从学院考核开始吗？" required></textarea><button>发送给 GM</button></form>
+<button id="start" class="secondary">确认并开始跑团</button>
+</section>
+<details class="prep"><summary>已保存的世界观与开局</summary><p class="world-view" id="worldView"></p></details>
+<div class="grid">
+<section class="members"><h2>队伍成员</h2><div id="members"></div></section>
+<section><h2>房间记录</h2><div id="log" role="log" aria-label="房间记录" tabindex="0"></div><form id="chatForm"><input id="chat" aria-label="聊天消息" placeholder="发条消息…" maxlength="1000" required><button>发送</button></form></section>
+<section id="campaignPanel">
+<h2>战役与时间线</h2><details id="eventDesk"><summary>GM 事件工坊</summary><form id="eventForm"><label for="theme">事件主题</label><input id="theme" maxlength="120" value="与本幕相关的意外求助" required><button>生成事件草案</button></form><p id="proposal"></p><button id="acceptEvent">采用并发布到本轮</button></details><p id="campaignStatus"></p>
+<form id="difficultyForm"><label for="difficulty">检定难度</label><select id="difficulty"><option value="easy">轻松 · 10</option><option value="standard">标准 · 13</option><option value="hard">硬核 · 16</option></select><button>保存难度</button></form>
+<details><summary>已记录的事件</summary><ol id="chronicleList"></ol></details>
+<form id="chronicleForm">
+<label for="eventKind">记录方式</label><select id="eventKind"><option value="personal">个人剧情 · 仅自己可见</option><option data-host value="event">公共事件</option><option data-host value="advance">确认本幕结果并推进</option><option data-host value="ending">记录战役结局</option><option data-host value="ring">确认获得魂环</option><option data-host value="bone">确认获得魂骨</option></select>
+<label for="eventWhen">故事时间</label><input id="eventWhen" maxlength="80" required placeholder="例：试训第二天傍晚">
+<label for="eventText">经过与后果</label><textarea id="eventText" maxlength="1000" required></textarea>
+<div id="rewardFields" hidden><label for="rewardPlayer">角色</label><select id="rewardPlayer"></select><label for="source">来源</label><input id="source" maxlength="160"><label for="reward">名称、部位或效果</label><input id="reward" maxlength="160"><label for="rewardLevel">取得魂环后的魂力等级</label><input id="rewardLevel" type="number" min="1" max="99"></div>
+<button>记录事件</button></form>
+<details><summary>我的札记</summary><form id="notesForm"><label for="notes">仅自己可见</label><textarea id="notes" maxlength="2000"></textarea><button>保存札记</button></form></details>
+<details><summary>和 GM 幕后讨论</summary><form id="consultForm"><label for="consult">询问现状、请求提示，或讨论后续偏好</label><textarea id="consult" maxlength="600" required></textarea><button>询问 GM</button></form><p id="consultReply" class="world-view" role="status"></p></details>
+</section>
+<section id="playControls"><h2>本轮行动</h2><form id="actionForm"><label for="action">你打算做什么？</label><textarea id="action" maxlength="600" required></textarea><div id="approachField"><label for="approach">本轮检定属性</label><select id="approach"><option value="">无需检定</option></select></div><label for="posture">魂力运用</label><select id="posture"><option value="balanced">常态 · 无消耗</option><option value="burst">爆发 · 本轮检定 +3，下一轮检定 −2</option><option value="assist">协同 · 自身 −1，指定队友 +2，同轮不叠加</option></select><label for="supportTarget">协同目标</label><select id="supportTarget"></select><p id="power"></p><button>保存行动</button></form><p class="saved" id="saved" role="status"></p><button id="advance" class="secondary" hidden>结算并开启下一轮</button></section>
+</div>
+<section class="archive"><h2>角色存档</h2><div id="archiveBody"></div>
+<form id="archiveForm"><div><label for="archiveRound">查阅历史轮次</label><input id="archiveRound" type="number" min="1" required></div><button class="secondary">查看</button><button class="secondary" type="button" id="latestArchive">返回最新</button></form>
+</section>
+</div>
+<p id="feedback" class="error" role="status"></p>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const id = location.pathname.split('/')[2];
+const base = '/api/r/' + id;
+let current, dirty = false, shownMessages = '', viewedArchive = null;
+function make(tag, value, css) {
+  const node = document.createElement(tag);
+  node.textContent = value;
+  if (css) node.className = css;
+  return node;
+}
+const advance = el('advance');
+const suggestion = make('p', '', 'world-view');
+el('actionForm').before(suggestion);
+const review = document.createElement('details');
+review.className = 'review';
+review.innerHTML = '<summary>向 GM 提异议</summary><form><label for="objectionText">哪里需要复核？</label><textarea id="objectionText" maxlength="600" required placeholder="例如：上一轮我的角色还在营地，为什么突然到了森林？"></textarea><p id="reviewHint"></p><button class="secondary">提交异议</button></form>';
+advance.after(review);
+const reviewForm = review.querySelector('form');
+const reviewButton = review.querySelector('button');
+const aiStatus = make('p', '');
+const toggle = make('label', '', 'toggle');
+const delegate = document.createElement('input');
+delegate.type = 'checkbox';
+toggle.append(delegate, '离线且未提交时由 AI 托管');
+advance.after(aiStatus, toggle);
+const inFlight = new Set();
+const attributes = ['强攻','敏捷','感知','控制','辅助'];
+const statInputs = attributes.map((attribute, index) => {
+  const label = make('label', attribute);
+  const input = document.createElement('input');
+  Object.assign(input, {type:'number', min:'0', max:'5', value:'2', required:true});
+  label.append(input);
+  el('stats').append(label);
+  el('approach').append(new Option(attribute, index));
+  return input;
+});
+function controls() {
+  if (!current) return;
+  for (const button of [advance, el('actionForm').querySelector('button'), delegate]) {
+    button.disabled = current.settling || inFlight.has(button) || (button === delegate && !current.aiModel) || (button === advance && current.reviewing);
+  }
+  reviewButton.disabled = !current.aiModel || current.settling || current.reviewing || inFlight.has(reviewButton);
+  const draftButton = el('draftForm').querySelector('button');
+  draftButton.disabled = !current.aiModel || inFlight.has(draftButton);
+  for (const id of ['worldForm','cardForm','discussForm']) {
+    const button = el(id).querySelector('button');
+    button.disabled = current.discussing || inFlight.has(button) || (id === 'discussForm' && !current.aiModel);
+  }
+  el('start').disabled = current.discussing || inFlight.has(el('start'));
+  el('reviewHint').textContent = current.reviewing ? 'GM 正在复核，裁定完成后会同步给全队。' : current.aiModel ? 'GM 会立即复核并公开回应，期间暂停结算。' : '配置 AI 主持后可提交异议。';
+}
+function displayArchive(archive) {
+  const panel = el('archiveBody');
+  if (!archive) {
+    panel.replaceChildren(make('p', '完成一轮结算后，这里会显示角色状态。'));
+    return;
+  }
+  panel.replaceChildren(make('p', '第 ' + archive.round + ' 轮 · ' + new Date(archive.savedAt).toLocaleString()));
+  for (const check of archive.checks || []) panel.append(make('p', check.name + ' · ' + check.attribute + (check.posture==='burst'?' · 爆发':check.posture==='assist'?' · 支援':'') + (check.teamwork?' · 获得协同 +2':'') + '：' + check.roll + ' + ' + check.bonus + ' = ' + check.total + ' / 难度 ' + check.difficulty + ' · ' + (check.success ? '成功' : '失败')));
+  for (const entry of archive.objections || []) panel.append(make('p', entry.author + ' · 异议：' + entry.text));
+  for (const entry of archive.rulings || []) panel.append(make('p', entry.author + ' · 异议：' + entry.text), make('p','即时裁定：' + entry.reply));
+  if (archive.objections?.length) panel.append(make('p', 'GM 结算记录：' + archive.narrative));
+  for (const entry of archive.delegated) panel.append(make('p', 'AI 托管 · ' + entry.name + '：' + entry.action));
+  for (const character of archive.characters) {
+    const row = document.createElement('details');
+    const list = document.createElement('dl');
+    for (const [key, label] of Object.entries({location:'位置',condition:'状态',resources:'资源与物品',goal:'当前目标'})) {
+      list.append(make('dt', label), make('dd', character[key]));
+    }
+    row.open = character.id === current.me.id;
+    row.append(make('summary', character.name), list);
+    panel.append(row);
+  }
+}
+function render(state) {
+  if (current && current.revision >= state.revision) return;
+  const roundChanged = state.round !== current?.round;
+  if (roundChanged) dirty = false;
+  if (!current) {
+    el('world').value = state.world;
+    el('notes').value = state.privateNotes || '';
+    if (state.campaign) el('level').value = 21;
+    el('plan').value = state.plan;
+    const card = state.members.find(member => member.id === state.me.id)?.card;
+    if (card) {
+      el('characterName').value = card.name;
+      el('spirit').value = card.spirit;
+      el('level').value = card.level;
+      el('technique').value = card.technique;
+      el('background').value = card.background || '';
+      el('goal').value = card.goal || '';
+      el('ring1').value = card.rings?.[0]?.story || '';
+      el('ring2').value = card.rings?.[1]?.story || '';
+      statInputs.forEach((input, index) => { input.value = card.stats[index]; });
+    }
+  }
+  current = state;
+  el('lobby').hidden = true;
+  el('room').hidden = el('invite').hidden = false;
+  el('roomTitle').textContent = state.title;
+  el('round').textContent = state.setup ? '开团准备 · ' + state.members.length + '/7 人' + (state.discussing ? ' · GM 正在回复' : '') : '第 ' + state.round + ' 轮 · ' + (state.settling ? '结算中' : '收集行动');
+  el('prep').hidden = !state.setup;
+  el('playControls').hidden = state.setup || !!state.campaign?.finished;
+  el('bind').hidden = state.bound;
+  el('eventDesk').hidden = !state.me.host || state.setup || !!state.campaign?.finished;
+  el('proposal').textContent = state.encounter?.text || '';
+  el('acceptEvent').hidden = !state.encounter;
+  const target = dirty ? el('supportTarget').value : state.me.target;
+  const others=state.members.filter(member=>member.id!==state.me.id && member.card);
+  el('supportTarget').replaceChildren(...others.map(member=>new Option(member.card.name,member.id)));
+  if(others.some(member=>member.id===target)) el('supportTarget').value=target;
+  if(roundChanged || !dirty) el('posture').value = state.me.posture;
+  el('power').textContent = '检定 = d20 + 所选属性 + 每20级1点修为 + 姿态与协同修正 − 疲劳。本轮疲劳：' + state.me.fatigue;
+  el('campaignCard').hidden = !state.campaign;
+  const stages = ['入学试训与失踪名册','学院训练与斗魂调查','资格赛与幕后交锋'];
+  el('campaignStatus').textContent = state.campaign ?
+    (state.campaign.finished ? '战役已完结' : stages[state.campaign.stage]) + ' · ' + state.campaign.objective : '自定义或旧版战役';
+  el('difficultyForm').hidden = !state.me.host;
+  el('difficulty').value = state.difficulty;
+  el('chronicleForm').hidden = state.setup;
+  for (const option of el('eventKind').options) {
+    option.disabled = option.hasAttribute('data-host') && (!state.me.host || !!state.campaign?.finished);
+    if (option.value === 'advance') option.disabled ||= !state.campaign || state.campaign.stage === 2;
+    if (option.value === 'ending') option.disabled ||= state.campaign?.stage !== 2;
+  }
+  if (el('eventKind').selectedOptions[0]?.disabled) el('eventKind').value = 'personal';
+  el('eventKind').onchange();
+  const chosen = el('rewardPlayer').value;
+  el('rewardPlayer').replaceChildren(...state.members.filter(member => member.card).map(member => new Option(member.card.name, member.id)));
+  if (state.members.some(member => member.id === chosen)) el('rewardPlayer').value = chosen;
+  el('consultReply').textContent = state.consultation.map(item => '你：' + item.question + '\nGM：' + item.reply).join('\n\n');
+  el('chronicleList').replaceChildren(...state.chronicle.map(event =>
+    make('li', event.when + (event.player ? ' · 私人' : '') + '｜' + event.text + (event.reward ? ' · ' + event.recipient + '获得' + event.reward : ''))));
+  suggestion.hidden = !state.suggestion;
+  suggestion.textContent = state.suggestion ? '下一步参考建议\n' + state.suggestion : '';
+  el('worldForm').hidden = el('start').hidden = !state.me.host;
+  el('approachField').hidden = !state.members.find(member => member.id === state.me.id)?.card;
+  el('worldView').textContent = [state.world, state.plan].filter(Boolean).join('\n\n') || '房主尚未提交设定。';
+  el('advance').hidden = !state.me.host;
+  toggle.hidden = !state.me.host;
+  delegate.checked = state.autoDelegate;
+  aiStatus.hidden = !state.me.host;
+  aiStatus.textContent = state.aiModel ? '主持模型 · ' + state.aiModel : 'AI 未配置 · 使用系统结算';
+  controls();
+  if (roundChanged && !viewedArchive) displayArchive(state.archive);
+  el('members').replaceChildren(...state.members.map(member => {
+    const row = make('div', '', 'member');
+    row.append(make('span', member.name + (member.id === state.me.id ? '（我）' : '')),
+      make('small', [member.host ? '房主' : '', member.online ? '在线' : '离线', member.ready ? '已提交' : '待提交'].filter(Boolean).join(' · ')));
+    if (!member.card) return row;
+    const card = member.card;
+    const details = document.createElement('details');
+    details.append(make('summary', card.name + ' · ' + card.level + ' 级'),
+      make('p', '武魂：' + card.spirit), make('p', '能力：' + card.technique),
+      make('p', attributes.map((label, index) => label + ' ' + card.stats[index]).join(' · ')));
+    if (card.background) details.append(make('p', '入学前经历 · ' + card.background));
+    if (card.goal) details.append(make('p', '个人目标 · ' + card.goal));
+    for (const [label,rewards] of [['魂环',card.rings],['魂骨',card.bones]]) {
+      for (const item of rewards || []) details.append(make('p', [label,item.reward,item.source,item.story].filter(Boolean).join(' · ')));
+    }
+    const container = document.createElement('div');
+    container.append(row, details);
+    return container;
+  }));
+  if (!dirty) {
+    el('action').value = state.me.action;
+    el('approach').value = state.me.approach ?? '';
+  }
+  el('saved').textContent = state.me.action ? '本轮行动已保存' : '';
+  const last = state.messages.at(-1)?.id || '';
+  const log = el('log');
+  if (last !== shownMessages || !log.hasChildNodes()) {
+    const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+    log.replaceChildren(...state.messages.map(msg => {
+      const item = make('article', '', 'message ' + msg.type);
+      item.append(make('small', msg.author), make('p', msg.text));
+      return item;
+    }));
+    if (!last) log.append(make('p', '这里还没有消息。'));
+    shownMessages = last;
+    if (follow) log.scrollTop = log.scrollHeight;
+  }
+}
+async function request(path, data) {
+  const response = await fetch(path, data === undefined ? {} : {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
+  });
+  const result = await response.json();
+  if (!response.ok) throw Object.assign(new Error(result.error), {status:response.status});
+  return result;
+}
+function connect(state) {
+  render(state);
+  const events = new EventSource(base + '/events');
+  events.onopen = () => { el('connection').textContent = '同步已连接'; };
+  events.onmessage = event => render(JSON.parse(event.data));
+  events.onerror = () => { el('connection').textContent = '连接中断，正在重连…'; };
+}
+async function run(button, task) {
+  inFlight.add(button);
+  button.disabled = true;
+  el('feedback').textContent = '';
+  try { await task(); }
+  catch (error) { el('feedback').textContent = error.message; }
+  finally { inFlight.delete(button); button.disabled = false; controls(); }
+}
+if (id) {
+  el('welcome').textContent = '加入房间';
+  el('intro').textContent = '输入昵称，加入同学的圆桌。';
+  el('enter').textContent = '加入';
+  el('presetField').hidden = true;
+  el('titleField').hidden = true;
+  el('title').required = false;
+  request(base).then(connect).catch(error => {
+    if (error.status !== 401) el('feedback').textContent = error.message;
+  });
+}
+el('entry').onsubmit = event => {
+  event.preventDefault();
+  run(el('enter'), async () => {
+    const state = await request(id ? base + '/join' : '/api/create', {title:el('title').value,name:el('name').value,preset:el('preset').value});
+    if (id) connect(state);
+    else location.assign('/r/' + state.id);
+  });
+};
+el('supportTarget').onchange = () => {dirty=true;};
+el('posture').onchange = () => {dirty=true;};
+el('eventForm').onsubmit = event => {event.preventDefault();run(event.submitter,async()=>render(await request(base+'/encounter',{theme:el('theme').value})));};
+el('acceptEvent').onclick = () => run(el('acceptEvent'),async()=>render(await request(base+'/accept',{id:current.encounter.id})));
+el('bind').onclick = () => run(el('bind'),async()=>render(await request(base+'/bind',{})));
+async function accountView(){
+  const account=await request('/api/account');
+  el('who').textContent=account.name ? '当前账号 · '+account.name : '登录后可在其他设备继续游戏。旧房间可从原浏览器进入后绑定。';
+  el('auth').hidden=!!account.name;el('logout').hidden=!account.name;
+  el('entry').hidden=!account.name;
+  el('myRooms').replaceChildren(...account.rooms.map(room=>{const p=document.createElement('p');const a=document.createElement('a');a.href='/r/'+room.id;a.textContent=room.title;p.append(a);return p;}));
+}
+accountView().catch(error=>el('feedback').textContent=error.message);
+el('auth').onsubmit=event=>{event.preventDefault();run(event.submitter,async()=>{await request('/api/'+event.submitter.value,{name:el('accountName').value,password:el('password').value});location.reload();});};
+el('logout').onclick=()=>run(el('logout'),async()=>{await request('/api/logout',{});location.assign('/');});
+el('action').oninput = () => { dirty = true; };
+el('approach').onchange = () => { dirty = true; };
+for (const [id, operation, input] of [
+  ['worldForm','world', () => ({world:el('world').value, plan:el('plan').value})],
+  ['cardForm','card', () => ({name:el('characterName').value, spirit:el('spirit').value, level:el('level').valueAsNumber, technique:el('technique').value, stats:statInputs.map(field => field.valueAsNumber),background:el('background').value,goal:el('goal').value,ring1:el('ring1').value,ring2:el('ring2').value})],
+  ['discussForm','discuss', () => ({text:el('discussion').value})]
+]) {
+  el(id).onsubmit = event => {
+    event.preventDefault();
+    run(event.submitter, async () => {
+      const data = input();
+      render(await request(base + '/' + operation, data));
+      if (operation === 'discuss' && el('discussion').value === data.text) el('discussion').value = '';
+    });
+  };
+}
+el('start').onclick = () => run(el('start'), async () => render(await request(base + '/start', {})));
+el('draftForm').onsubmit = event => {
+  event.preventDefault();
+  run(event.submitter, async () => {
+    const fields = ['characterName','spirit','technique','level','background','goal','ring1','ring2'].map(el).concat(statInputs);
+    const previous = fields.map(field => field.value);
+    const draft = await request(base + '/draft', {idea:el('draftIdea').value, previous:JSON.stringify({name:previous[0],spirit:previous[1],technique:previous[2],level:previous[3],background:previous[4],goal:previous[5],ring1:previous[6],ring2:previous[7],stats:previous.slice(8)})});
+    if (!current.setup) return;
+    if (fields.some((field,index) => field.value !== previous[index])) {
+      el('draftAdvice').textContent = '生成期间角色卡有改动。请再次生成以保留你的修改。';
+      return;
+    }
+    [draft.name,draft.spirit,draft.technique,draft.level,draft.background,draft.goal,draft.ring1,draft.ring2,...draft.stats].forEach((value,index) => { fields[index].value = value; });
+    el('draftAdvice').textContent = draft.advice + ' 草稿已填入下方，确认后点击「保存角色卡」。';
+  });
+};
+el('actionForm').onsubmit = event => {
+  event.preventDefault();
+  run(event.submitter, async () => {
+    const text = el('action').value;
+    const round = current.round;
+    const selected = el('approach').value;
+    const state = await request(base + '/action', {round,text,target:el('supportTarget').value,posture:el('posture').value,approach:selected === '' ? null : Number(selected)});
+    if (current.round === round && el('action').value === text && el('approach').value === selected) {
+      dirty = false;
+      el('action').value = state.me.action;
+    }
+    render(state);
+  });
+};
+el('chatForm').onsubmit = event => {
+  event.preventDefault();
+  run(event.submitter, async () => {
+    const text = el('chat').value;
+    render(await request(base + '/chat', {text}));
+    if (el('chat').value === text) el('chat').value = '';
+  });
+};
+el('advance').onclick = () => run(el('advance'), async () => {
+  render(await request(base + '/advance', {round:current.round}));
+});
+delegate.onchange = () => run(delegate, async () => {
+  const autoDelegate = delegate.checked;
+  try { render(await request(base + '/settings', {autoDelegate})); }
+  finally { delegate.checked = current.autoDelegate; }
+});
+reviewForm.onsubmit = event => {
+  event.preventDefault();
+  run(reviewButton, async () => {
+    const field = el('objectionText');
+    const text = field.value;
+    render(await request(base + '/objection', {round:current.round, text}));
+    if (field.value === text) field.value = '';
+    review.open = false;
+  });
+};
+el('eventKind').onchange = () => {
+  const kind = el('eventKind').value;
+  el('rewardFields').hidden = !['ring','bone'].includes(kind);
+};
+for (const [form, route, data] of [
+  ['difficultyForm','difficulty',() => ({difficulty:el('difficulty').value})],
+  ['notesForm','notes',() => ({text:el('notes').value})],
+  ['chronicleForm','chronicle',() => ({kind:el('eventKind').value, when:el('eventWhen').value,
+    text:el('eventText').value, player:el('rewardPlayer').value, source:el('source').value,
+    reward:el('reward').value, level:el('rewardLevel').valueAsNumber})],
+  ['consultForm','consult',() => ({text:el('consult').value})]
+]) {
+  el(form).onsubmit = event => {
+    event.preventDefault();
+    run(event.submitter, async () => {
+      const state = await request(base + '/' + route, data());
+      render(state);
+      if (route === 'chronicle') el('eventText').value = '';
+    });
+  };
+}
+el('archiveForm').onsubmit = event => {
+  event.preventDefault();
+  run(event.submitter, async () => {
+    viewedArchive = await request(base + '/archive?round=' + encodeURIComponent(el('archiveRound').value));
+    displayArchive(viewedArchive);
+  });
+};
+el('latestArchive').onclick = () => {
+  viewedArchive = null;
+  displayArchive(current.archive);
+};
+el('invite').onclick = async () => {
+  const url = location.origin + location.pathname;
+  try { await navigator.clipboard.writeText(url); el('invite').textContent = '链接已复制'; }
+  catch { window.prompt('复制邀请链接', url); }
+};
+</script></html>
