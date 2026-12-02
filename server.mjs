@@ -7,6 +7,7 @@ import { aiModel, consultScene, describeAIError, discussSetup, draftCard, initia
 
 import { promisify } from 'node:util';
 import { scrypt, timingSafeEqual } from 'node:crypto';
+import { nextGroup, beats, premise } from './group.mjs';
 import { makeEncounter } from './gm.mjs';
 const derive = promisify(scrypt);
 const db = new DatabaseSync(process.env.ROOM_DB || 'rooms.sqlite');
@@ -63,7 +64,7 @@ function snapshot(room, me) {
     members: room.players.map(({id, name, host, card}) => ({
       id, name, host, card, ready: !!room.actions[id], online: online(room, id)
     })),
-    chapters:room.chapters || [], legendTitles:room.chapters ? chaptersFor(room).map(ch=>ch[0]) : null,
+    group:room.group ? {...room.group,total:beats.length} : null, chapters:room.chapters || [], legendTitles:room.chapters ? chaptersFor(room).map(ch=>ch[0]) : null,
     campaign: room.campaign || null, difficulty: room.difficulty || 'standard',
     chronicle: (room.chronicle || []).filter(event => !event.player || event.player === me.id).slice(-40),
     bound: !!me.account, encounter: me.host ? room.eventDraft || null : null,
@@ -177,12 +178,13 @@ export const server = http.createServer(async (req, res) => {
       const title = nickname(input?.title, 40, '房间名称');
       const name = nickname(input?.name, 20, '昵称');
       const room = {id: random(), title, round: 1, revision: 0, setup: true, players: [], actions: {}, messages: []};
-      if (input?.preset === 'awakening') Object.assign(room,{world:awakening.world,plan:awakening.plan,campaign:{mode:'awakening',stage:0,objective:awakening.objective},chapters:[]});
+      if(input?.preset==='group') Object.assign(room,{setup:false,world:premise,group:{cards:[],feedback:[],history:[],turn:0}});
+      else if (input?.preset === 'awakening') Object.assign(room,{world:awakening.world,plan:awakening.plan,campaign:{mode:'awakening',stage:0,objective:awakening.objective},chapters:[]});
       else if (input?.preset === 'legend') Object.assign(room,{world:legend.world,plan:legend.plan,campaign:{mode:'legend',stage:0,objective:legend.objective},chapters:[]});
       else if (input?.preset !== 'custom') Object.assign(room, {world:campaign.world, plan:campaign.plan, campaign:{stage:0, objective:campaign.objective}});
       return addPlayer(room, name, true, req, res);
     }
-    const route = /^\/api\/r\/([a-f0-9]{36})(?:\/(join|events|chat|action|advance|settings|archive|objection|world|card|draft|discuss|start|chronicle|notes|consult|difficulty|encounter|accept|bind))?$/.exec(path);
+    const route = /^\/api\/r\/([a-f0-9]{36})(?:\/(join|events|chat|action|advance|settings|archive|objection|world|card|draft|discuss|start|chronicle|notes|consult|difficulty|encounter|accept|bind|remove|groupTurn|groupFeedback))?$/.exec(path);
     if (!route) fail(404, '页面不存在');
     const [, id, operation] = route;
     // Read after the request body so concurrent operations check the latest committed round.
@@ -202,7 +204,7 @@ export const server = http.createServer(async (req, res) => {
       if (me) return json(res, 200, snapshot(room, me));
       if (settling.has(id)) fail(409, '正在结算，请稍后加入');
       if (room.players.length >= 7) fail(409, '房间已满（7 人，含房主）');
-      if (room.setup === false) fail(409, '房间已开团，请使用原浏览器身份重连');
+      if (!room.group && room.setup === false) fail(409, '房间已开团，请使用原浏览器身份重连');
       return addPlayer(room, nickname(input?.name, 20, '昵称'), false, req, res);
     }
     if (!me) fail(401, '请先加入房间');
@@ -235,6 +237,39 @@ export const server = http.createServer(async (req, res) => {
     }
     if (method !== 'POST') fail(405, '请求方法不支持');
     const addMessage = (type, author, text) => room.messages.push({id: random(), type, author, text, time: Date.now()});
+    if(operation==='remove'){
+      if(!me.host) fail(403,'仅房主可删除房间');
+      if(input?.title!==room.title) fail(400,'请输入完整房名确认删除');
+      if([settling,reviewing,discussing,generating].some(lock=>lock.has(id))||room.players.some(p=>consulting.has(p.id)||drafting.has(p.id))) fail(409,'请等待当前生成完成');
+      db.exec('BEGIN IMMEDIATE');
+      try {db.prepare('DELETE FROM archives WHERE room_id=?').run(id);db.prepare('DELETE FROM rooms WHERE id=?').run(id);db.exec('COMMIT');}
+      catch(error){db.exec('ROLLBACK');throw error;}
+      for(const {res:stream} of streams.get(id)||[]) stream.end('event: removed\ndata: {}\n\n');
+      return json(res,200,{deleted:true});
+    }
+    if(room.group&&!['groupTurn','groupFeedback','chat'].includes(operation)) fail(409,'请使用剧情群聊入口');
+    if(operation==='groupFeedback'||operation==='groupTurn'){
+      if(!room.group) fail(409,'仅限剧情群');
+      if(operation==='groupFeedback'){
+        room.group.feedback.push({author:me.name,text:nickname(input?.text,1000,'反馈')});
+        save(room);return json(res,200,snapshot(room,me));
+      }
+      if(!aiModel) fail(409,'请先配置 AI');
+      if(settling.has(id)||input?.turn!==room.group.turn||room.group.turn>=beats.length) fail(409,'本幕已处理或正在生成');
+      if(input?.text) addMessage('chat',me.name,nickname(input.text,1000,'群聊'));
+      settling.add(id);
+      try {
+        save(room);
+        const result=await nextGroup(room);
+        const latest=JSON.parse(read.get(id).data);
+        latest.group.cards=result.cards;
+        latest.group.history.push(result.story);
+        latest.group.turn++;
+        latest.messages.push({id:random(),type:'result',author:'AI GM · 第'+latest.group.turn+'幕',text:result.story,time:Date.now()});
+        settling.delete(id);save(latest);return json(res,200,snapshot(latest,me));
+      }catch(error){fail(502,'本幕未结算，发言已保存，可直接重试。'+error.message);}
+      finally{if(settling.delete(id)) save(JSON.parse(read.get(id).data));}
+    }
     if (operation === 'encounter' || operation === 'accept') {
       if (!me.host || room.setup || room.campaign?.finished || settling.has(id)) fail(409,'请房主在进行中的场景操作');
       if (operation === 'encounter') {
@@ -425,7 +460,8 @@ export const server = http.createServer(async (req, res) => {
         room.actions[me.id] = nickname(input?.text, 600, '行动');
         room.approaches ??= {};
         room.approaches[me.id] = approach;
-      } else {
+      }
+      if(operation==='advance'||(room.chapters && !reviewing.has(id) && room.players.every(p=>room.actions[p.id]))) {
         if (room.chapters && !Object.values(room.actions).some(Boolean)) fail(409,'至少提交一项行动后再推进章节');
         const roster = room.players.map(player => ({
           card: player.card, check: checkFor(room, player),

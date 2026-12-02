@@ -29,9 +29,16 @@ label{display:block;margin:12px 0 6px;color:var(--muted)}input,textarea,button{f
 <main>
 <section class="lobby" id="lobby">
 <h1 id="welcome">组一桌吧</h1><p id="intro">建一个房间，发链接邀请同学加入。</p>
-<section><h2>玩家账号</h2><p id="who"></p><form id="auth"><label for="accountName">账号</label><input id="accountName" autocomplete="username" required><label for="password">密码（至少 10 字符）</label><input id="password" type="password" autocomplete="current-password" required><button value="login">登录</button><button value="register">注册</button></form><div id="myRooms"></div></section><form id="entry"><div id="presetField"><label for="preset">世界观</label><select id="preset"><option value="shrek">斗罗大陆 · 史莱克同期新生</option><option value="awakening">六岁觉醒 · 十六幕成长传奇</option><option value="legend">史莱克传奇 · 五幕爽文短篇</option><option value="custom">自定义世界</option></select></div><div id="titleField"><label for="title">房间名称</label><input id="title" maxlength="40" required></div><label for="name">你的昵称</label><input id="name" maxlength="20" required><button id="enter">创建房间</button></form>
+<section><h2>玩家账号</h2><p id="who"></p><form id="auth"><label for="accountName">账号</label><input id="accountName" autocomplete="username" required><label for="password">密码（至少 10 字符）</label><input id="password" type="password" autocomplete="current-password" required><button value="login">登录</button><button value="register">注册</button></form><div id="myRooms"></div></section><form id="entry"><div id="presetField"><label for="preset">世界观</label><select id="preset"><option value="shrek">斗罗大陆 · 史莱克同期新生</option><option value="awakening">六岁觉醒 · 十六幕成长传奇</option><option value="legend">史莱克传奇 · 五幕爽文短篇</option><option value="group">七人异界群聊 · 从觉醒到魂师大赛</option><option value="custom">自定义世界</option></select></div><div id="titleField"><label for="title">房间名称</label><input id="title" maxlength="40" required></div><label for="name">你的昵称</label><input id="name" maxlength="20" required><button id="enter">创建房间</button></form>
 </section>
 <button id="logout" hidden>退出账号</button><div id="room" hidden><button id="bind" hidden>绑定当前旧角色到已登录账号</button><a href="/">返回账号与房间列表</a>
+<button id="deleteRoom" class="secondary" hidden>删除此房间</button>
+<section id="groupRoom" hidden><h1 id="groupTitle"></h1><p id="groupStage"></p>
+<h2>剧情群聊</h2><div id="groupLog" role="log" style="max-height:52vh;overflow:auto;white-space:pre-wrap"></div>
+<label for="groupText">发言或告诉 GM 你的选择</label><textarea id="groupText" maxlength="1000"></textarea>
+<button id="groupGo">生成七人开局</button><button class="secondary" id="groupSay">仅发群消息</button>
+<h2>剧情反馈</h2><div id="groupNotes"></div><label for="groupNote">全组可见，GM 在下次推进时参考</label><textarea id="groupNote" maxlength="1000"></textarea><button id="groupSendNote">提交反馈</button>
+<h2>七人档案</h2><div id="groupCards"></div><details><summary>已完成的剧情</summary><div id="groupHistory" style="white-space:pre-wrap"></div></details></section>
 <div class="heading"><h1 id="roomTitle"></h1><p id="round"></p></div>
 <section class="prep" id="prep">
 <h2>开团准备</h2>
@@ -115,6 +122,7 @@ const statInputs = attributes.map((attribute, index) => {
 });
 function controls() {
   if (!current) return;
+  if(current.group){el("groupGo").disabled=!current.aiModel||current.settling||current.group.turn>=current.group.total||inFlight.has(el("groupGo"));return;}
   for (const button of [advance, el('actionForm').querySelector('button'), delegate]) {
     button.disabled = current.settling || inFlight.has(button) || (button === delegate && !current.aiModel) || (button === advance && current.reviewing);
   }
@@ -153,6 +161,31 @@ function displayArchive(archive) {
 }
 function render(state) {
   if (current && current.revision >= state.revision) return;
+  el('deleteRoom').hidden=!state.me.host;
+  if(state.group){
+    current=state;
+    el('lobby').hidden=true; el('room').hidden=false;el('invite').hidden=false;
+    for(const child of el('room').children) child.hidden=!['groupRoom','deleteRoom'].includes(child.id)&&child.tagName!=='A';
+    el('deleteRoom').hidden=!state.me.host;
+    const g=state.group;
+    el('groupTitle').textContent=state.title;
+    el('groupStage').textContent=state.settling?'GM 正在续写…':g.turn===g.total?'大赛已落幕':('已完成 '+g.turn+' / '+g.total+' 幕');
+    el('groupGo').textContent=g.turn?'请 GM 推进下一幕':'生成七人开局';
+    controls();
+    const log=el('groupLog'), near=log.scrollHeight-log.scrollTop-log.clientHeight<50;
+    log.replaceChildren(...state.messages.map(m=>make('p',m.author+'　'+m.text)));
+    if(near)log.scrollTop=log.scrollHeight;
+    el('groupNotes').replaceChildren(...g.feedback.map(n=>make('p',n.author+'　'+n.text)));
+    el('groupHistory').textContent=g.history.map((s,i)=>'第'+(i+1)+'幕\n'+s).join('\n\n');
+    const opened=new Set([...el('groupCards').querySelectorAll('details[open]')].map(d=>d.dataset.id));
+    el('groupCards').replaceChildren(...g.cards.map(c=>{
+      const d=document.createElement('details'); d.dataset.id=String(c.id);d.open=opened.has(d.dataset.id);
+      d.append(make('summary',c.name+' · '+c.spirit+' · '+c.role),make('p',c.origin+' ｜ 先天 '+c.innate+' ｜ '+(c.level?c.level+'级':'待觉醒')),make('p',c.location+' ｜ '+c.status));
+      for(const [label,text] of Object.entries(c.profile))d.append(make('strong',label),make('p',text));
+      return d;
+    }));
+    return;
+  }
   const roundChanged = state.round !== current?.round;
   if (roundChanged) dirty = false;
   if (!current) {
@@ -202,6 +235,7 @@ function render(state) {
     el('pages').textContent=[state.title,...state.chapters.map((ch,i)=>'第'+(i+1)+'章　'+ch.title+'\n\n'+ch.text)].join('\n\n');
     el('exportNovel').disabled=!state.chapters.length;
     el('power').textContent+=' 传奇天赋加值 +'+(2+state.campaign.stage)+'。';
+    el('actionForm').querySelector('button').textContent='提交选择（全员提交即结算本幕）';
     el('advance').textContent=state.campaign.stage===state.legendTitles.length-1?'结算终章并完成故事':'结算本幕并进入下一章';
   }
   el('campaignCard').hidden = !state.campaign;
@@ -285,6 +319,7 @@ async function request(path, data) {
 function connect(state) {
   render(state);
   const events = new EventSource(base + '/events');
+  events.addEventListener('removed',()=>{events.close();location.assign('/');});
   events.onopen = () => { el('connection').textContent = '同步已连接'; };
   events.onmessage = event => render(JSON.parse(event.data));
   events.onerror = () => { el('connection').textContent = '连接中断，正在重连…'; };
@@ -439,6 +474,19 @@ el('latestArchive').onclick = () => {
   viewedArchive = null;
   displayArchive(current.archive);
 };
+el('deleteRoom').onclick=()=>run(el('deleteRoom'),async()=>{
+ const title=prompt('删除后房间和全部存档将移除。输入完整房名确认：'+current.title);
+ if(title===null)return;await request(base+'/remove',{title});location.assign('/');
+});
+for(const [button,op,field] of [['groupGo','groupTurn','groupText'],['groupSay','chat','groupText'],['groupSendNote','groupFeedback','groupNote']]){
+ el(button).onclick=()=>run(el(button),async()=>{
+  const text=el(field).value.trim();if(!text&&op!=='groupTurn')return;
+  const turn=current.group.turn;
+  if(op==='groupTurn'&&text){render(await request(base+'/chat',{text}));if(el(field).value.trim()===text)el(field).value='';}
+  render(await request(base+'/'+op,{text:op==='groupTurn'?'':text,turn}));
+  if(el(field).value.trim()===text)el(field).value='';
+ });
+}
 el('invite').onclick = async () => {
   const url = location.origin + location.pathname;
   try { await navigator.clipboard.writeText(url); el('invite').textContent = '链接已复制'; }

@@ -38,12 +38,12 @@ function field(value, max) {
   return value.trim();
 }
 
-async function askModel(messages) {
+export async function askModel(messages, timeout=45000) {
   const response = await fetch(endpoint, {
     method: 'POST',
     redirect: 'error',
     headers: {Authorization: 'Bearer ' + key, 'Content-Type': 'application/json'},
-    signal: AbortSignal.timeout(45000),
+    signal: AbortSignal.timeout(timeout),
     body: JSON.stringify({model: aiModel, messages})
   });
   if (!response.ok) {
@@ -100,7 +100,7 @@ export async function reviewScene(room, player, question) {
   ]), 1200);
 }
 
-function parseObject(content) {
+export function parseObject(content) {
   return JSON.parse(content.trim().replace(/^\x60\x60\x60(?:json)?\s*/i, '').replace(/\s*\x60\x60\x60$/, ''));
 }
 
@@ -139,12 +139,13 @@ export async function resolveRound(room, roster) {
           'rulings 中较新的裁定优先于旧叙事。另加 suggestions 数组，为每个角色给一条可选的下一轮行动建议，元素为 {"id":"角色ID","text":"最多150字的建议"}。按角色能力和新场景给出具体可行的选择，勿泄露隐藏信息。',
           '只输出裸 JSON：{"narrative":"公开剧情","characters":[{"id":"传入的角色ID","location":"位置","condition":"伤势或状态","resources":"资源和物品","goal":"当前目标"}],"delegated":[{"id":"角色ID","action":"公开托管行动"}]}。',
           'characters 必须覆盖全部角色，每人一次，每字段最多 200 字，无法确认则沿用传入状态。delegated 必须且仅包含 delegate=true 的角色，每项最多 200 字。narrative 最多 1800 字。'
+          ,room.chapters ? '快速模式：玩家选择已经定案，本次必须完整演完本幕。开头直接执行选择，中段用时间跳跃略过赶路、试探、训练与重复对话，结尾明确冲突结果、获得或失去什么、如何抵达下一幕。绝不在本幕停下来问第二个细节选择。末幕写结局与每人后日谈。建议只针对下一幕。' : ''
         ].join('\n')},
         {role: 'user', content: JSON.stringify({
           previousChapters:room.chapters?.map((ch,i,all)=>i>=all.length-2?ch.text:ch.title+'：'+ch.text.slice(-240)), title: room.title, round: room.round, roster, world: room.world,
           campaign: room.campaign, sceneBrief: room.chapters ? chaptersFor(room)[room.campaign.stage] : room.campaign ? ['试训与失踪名册。给出斗魂场伤员登记、仓房收据和考生同伴三种调查途径。全员将入学，选择决定录取方式和盟友。','学院训练与公开斗魂。结合每人不同的牵挂，给他们在非战斗场景中主动追查的机会。延续名册事件后果。','资格赛。分别处理赛果、信誉和调查结果，交代每名角色的去向。'][room.campaign.stage] : undefined, difficulty: room.difficulty || 'standard',
           confirmedHistory: (room.chronicle || []).filter(event => !event.player).slice(-12),
-          campaignRules: '战力判定采用服务端已计算的骰点和团队修正。叙事体现武魂特点、魂技限制、距离与战场目标，辅助与侦查也可创造胜机。沿用已确认事实与人物动机，玩家是史莱克同期原创主角；原作未来事件可变。给每人不同的利害关系。魂环和魂骨只有房主按剧情登记后才拥有；结算可以描述线索、挑战和代价，不得直接授予。由房主确认换幕与终局。', plan: room.plan, rulings:room.rulings || [],
+          campaignRules: room.chapters ? '按本幕目标与玩家选择直接结算到结果；检定失败改变代价而不阻断推进。结算后服务器自动换幕或完结。魂环魂骨须交代具体来源和代价，沿用已登记档案。' : '战力判定采用服务端已计算的骰点和团队修正。叙事体现武魂特点、魂技限制、距离与战场目标，辅助与侦查也可创造胜机。沿用已确认事实与人物动机，玩家是史莱克同期原创主角；原作未来事件可变。给每人不同的利害关系。魂环和魂骨只有房主按剧情登记后才拥有；结算可以描述线索、挑战和代价，不得直接授予。由房主确认换幕与终局。', plan: room.plan, rulings:room.rulings || [],
           recent: room.messages.filter(message => message.type !== 'setup').slice(-16).map(({author, text, type}) => ({author, text, type})),
           objections: room.objections || []
         })}
