@@ -7,7 +7,7 @@ import { aiModel, consultScene, describeAIError, discussSetup, draftCard, initia
 
 import { promisify } from 'node:util';
 import { scrypt, timingSafeEqual } from 'node:crypto';
-import { nextGroup, beats, premise } from './group.mjs';
+import { nextGroup, groupTimeline, premise } from './group.mjs';
 import { makeEncounter } from './gm.mjs';
 const derive = promisify(scrypt);
 const db = new DatabaseSync(process.env.ROOM_DB || 'rooms.sqlite');
@@ -64,7 +64,7 @@ function snapshot(room, me) {
     members: room.players.map(({id, name, host, card}) => ({
       id, name, host, card, ready: !!room.actions[id], online: online(room, id)
     })),
-    group:room.group ? {...room.group,total:beats.length} : null, chapters:room.chapters || [], legendTitles:room.chapters ? chaptersFor(room).map(ch=>ch[0]) : null,
+    group:room.group ? {cards:room.group.cards,feedback:room.group.feedback,history:room.group.history,turn:room.group.turn,total:groupTimeline(room).length} : null, chapters:room.chapters || [], legendTitles:room.chapters ? chaptersFor(room).map(ch=>ch[0]) : null,
     campaign: room.campaign || null, difficulty: room.difficulty || 'standard',
     chronicle: (room.chronicle || []).filter(event => !event.player || event.player === me.id).slice(-40),
     bound: !!me.account, encounter: me.host ? room.eventDraft || null : null,
@@ -255,7 +255,7 @@ export const server = http.createServer(async (req, res) => {
         save(room);return json(res,200,snapshot(room,me));
       }
       if(!aiModel) fail(409,'请先配置 AI');
-      if(settling.has(id)||input?.turn!==room.group.turn||room.group.turn>=beats.length) fail(409,'本幕已处理或正在生成');
+      if(settling.has(id)||input?.turn!==room.group.turn||room.group.turn>=groupTimeline(room).length) fail(409,'本幕已处理或正在生成');
       if(input?.text) addMessage('chat',me.name,nickname(input.text,1000,'群聊'));
       settling.add(id);
       try {
@@ -263,6 +263,8 @@ export const server = http.createServer(async (req, res) => {
         const result=await nextGroup(room);
         const latest=JSON.parse(read.get(id).data);
         latest.group.cards=result.cards;
+        latest.group.timeline=result.timeline;
+        latest.group.trackRings=result.trackRings;
         latest.group.history.push(result.story);
         latest.group.turn++;
         latest.messages.push({id:random(),type:'result',author:'AI GM · 第'+latest.group.turn+'幕',text:result.story,time:Date.now()});
