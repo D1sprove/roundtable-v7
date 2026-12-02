@@ -1,3 +1,5 @@
+import * as saga from './saga/group.mjs';
+import {StoryRuleError} from './saga/world-skill.mjs';
 import http from 'node:http';
 import { randomBytes, createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -64,7 +66,7 @@ function snapshot(room, me) {
     members: room.players.map(({id, name, host, card}) => ({
       id, name, host, card, ready: !!room.actions[id], online: online(room, id)
     })),
-    group:room.group ? {cards:room.group.cards,feedback:room.group.feedback,history:room.group.history,turn:room.group.turn,total:groupTimeline(room).length} : null, chapters:room.chapters || [], legendTitles:room.chapters ? chaptersFor(room).map(ch=>ch[0]) : null,
+    group:room.group ? {mode:room.group.mode,cards:room.group.cards,feedback:room.group.feedback,history:room.group.history,turn:room.group.turn,total:(room.group.mode==='saga'?saga.groupTimeline(room):groupTimeline(room)).length} : null, chapters:room.chapters || [], legendTitles:room.chapters ? chaptersFor(room).map(ch=>ch[0]) : null,
     campaign: room.campaign || null, difficulty: room.difficulty || 'standard',
     chronicle: (room.chronicle || []).filter(event => !event.player || event.player === me.id).slice(-40),
     bound: !!me.account, encounter: me.host ? room.eventDraft || null : null,
@@ -178,7 +180,11 @@ export const server = http.createServer(async (req, res) => {
       const title = nickname(input?.title, 40, '房间名称');
       const name = nickname(input?.name, 20, '昵称');
       const room = {id: random(), title, round: 1, revision: 0, setup: true, players: [], actions: {}, messages: []};
-      if(input?.preset==='group') Object.assign(room,{setup:false,world:premise,group:{cards:[],feedback:[],history:[],turn:0}});
+      if(input?.preset==='saga'){
+        let roster=saga.drawRoster();
+        if(input.names){try{roster=saga.assignRosterNames(roster,input.names);}catch(e){fail(400,e.message);}}
+        Object.assign(room,{setup:false,world:saga.premise,group:{mode:'saga',setup:roster,cards:[],feedback:[],history:[],turn:0,craft:[]}});
+      }else if(input?.preset==='group') Object.assign(room,{setup:false,world:premise,group:{cards:[],feedback:[],history:[],turn:0}});
       else if (input?.preset === 'awakening') Object.assign(room,{world:awakening.world,plan:awakening.plan,campaign:{mode:'awakening',stage:0,objective:awakening.objective},chapters:[]});
       else if (input?.preset === 'legend') Object.assign(room,{world:legend.world,plan:legend.plan,campaign:{mode:'legend',stage:0,objective:legend.objective},chapters:[]});
       else if (input?.preset !== 'custom') Object.assign(room, {world:campaign.world, plan:campaign.plan, campaign:{stage:0, objective:campaign.objective}});
@@ -255,13 +261,18 @@ export const server = http.createServer(async (req, res) => {
         save(room);return json(res,200,snapshot(room,me));
       }
       if(!aiModel) fail(409,'请先配置 AI');
-      if(settling.has(id)||input?.turn!==room.group.turn||room.group.turn>=groupTimeline(room).length) fail(409,'本幕已处理或正在生成');
+      if(settling.has(id)||input?.turn!==room.group.turn||room.group.turn>=(room.group.mode==='saga'?saga.groupTimeline(room):groupTimeline(room)).length) fail(409,'本幕已处理或正在生成');
       if(input?.text) addMessage('chat',me.name,nickname(input.text,1000,'群聊'));
       settling.add(id);
       try {
         save(room);
-        const result=await nextGroup(room);
+        let result;
+        if(room.group.mode==='saga'){
+          try{result=await saga.nextGroup(room);}
+          catch(error){if(!(error instanceof StoryRuleError))throw error;result=await saga.nextGroup(room,{correction:error.message});}
+        }else result=await nextGroup(room);
         const latest=JSON.parse(read.get(id).data);
+        if(latest.group.mode==='saga')latest.group.craft=[...(latest.group.craft||[]),result.craft].slice(-3);
         latest.group.cards=result.cards;
         latest.group.timeline=result.timeline;
         latest.group.trackRings=result.trackRings;
