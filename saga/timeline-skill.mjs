@@ -40,3 +40,40 @@ for(const id of ids)hunt(id,9,'19岁以后');
 scene('战前','七人决定如何击溃武魂殿霸权并保护普通人。争取有条件的合作，给昔日对手保留说不的权利。');
 scene('终局之战','七人协作打破武魂殿统治。比比东和1号正面对决，6号安抚而1号自行选择；让另外五人的决定实质改变胜负。');
 scene('战后','交代七人各自归宿和关系的落点。让战争的成果落到普通人身上。以凡人身份生活，收束全书。');
+
+const interludes = new Map([
+ [1,['家书抵达不同故乡：给七人各留一处尚未还清的人情，用两三组短场景带过。']],
+ [8,['写一次守夜人的暗助留下误会，让人物付出误判的实际代价。','二号第一次被同辈超过，写他的要强怎样影响与家人的信任。']],
+ [14,['一张介绍信被拒，帮助者为什么愿意再帮一次，主角将来怎么还。','三号和五号分别面对宗族的条件，埋下他们日后可以互相看穿的选择。']],
+ [15,['分宿舍与分队，两人争第一，治疗者第一次拒绝替他们收场。','一号与六号第一次单独谈失控，定下该求援时怎样开口。']],
+ [17,['把练习中的信任危机写透：三号未告知全部计划，五号保留最后一剂。','四号挨罚，二号帮他却不替他道歉，龙虎关系迈出一步。']],
+ [24,['森林归来，七号发现自己的救援让六号不快，给六号选择何时接受帮忙。','队员用饭桌上一个玩笑缓和紧张，笑完要作出新的分工。']],
+ [25,['皇家学院交换资源，各人公开表态，有人保住名额，有人把好处让出去。']],
+ [32,['三号向五号说出真实打算，五号提出可随时退出的条件。']],
+ [33,['失控过后，治疗者先谈自己的害怕，黑凤少年主动把求援方式重订。','让七号跟一号谈起他们对黑暗力量不同的看法，意见保留。']],
+ [40,['极北归来，曾争输赢的人第一次争着替对方守最后一班。','赛前把配合拆给队友决定，让七人看见彼此进步。']],
+ [41,['赛场对手调整过一次打法，队内有人主张冒险，一次短争吵决定谁负责收尾。']],
+ [43,['离别后各自收到或没收到信，交换一个私人物件，给重逢留下可兑现的约定。']],
+ [50,['五年之约中段，写一段彼此不知道的援手，保留角色各自的独立历练。','胡列娜与一号的试探留下各自必须兑现的选择，双方继续各走自己的路。']],
+ [57,['两组书信交错，藏起各自最难启齿的消息；让误会有痕迹。']],
+ [65,['重逢后的第一顿饭，恢复旧习也暴露新的距离，给关系一个重新选择的机会。','七人谈清今后怎么合作，让沉默的人先说一个条件。']],
+ [72,['大战前写一场队友之间的交托，回应上场时曾被拒绝的承诺。']],
+]);
+const expanded = scenes.flatMap((step,i)=>[
+  step,...(interludes.get(i+1)||[]).map(text=>({age:step.age,text,interlude:true}))
+]);
+
+export function campaignTimeline(group){
+ if(group.timeline?.length===100)return group.timeline;
+ if(group.turn>=scenes.length)return scenes;
+ if(!group.turn)return expanded;
+ const past=scenes.slice(0,group.turn);
+ const pending=expanded.slice(expanded.indexOf(scenes[group.turn]));
+ const missed=expanded.slice(0,expanded.indexOf(scenes[group.turn])).filter(s=>s.interlude);
+ // Keep the next legacy checkpoint at the same turn; weave earlier relationship beats into later scenes.
+ missed.forEach((step,i)=>{
+   const slot=Math.min(1+i*2,pending.length-2);
+   pending.splice(slot,0,{age:'沿用当前进度',interlude:true,text:'在当下的对话或行动中回应旧日的关系线索，若涉及旧事，只回顾存档支持的前因，禁止回退年龄或补写已经经过的猎环：'+step.text});
+ });
+ return [...past,...pending];
+}

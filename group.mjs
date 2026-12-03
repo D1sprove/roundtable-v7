@@ -45,12 +45,6 @@ function reviseTimeline(timeline,turn,change){
   return revised;
 }
 const rules='普通猎环多数结伴，少数专属机缘单独承担；第一环均单人。五十级前仅少数血脉者可能有传承骨，有意志侵蚀或排斥。首块猎杀骨仅三名冲五十者可冒险获得。毒素、冻损、诅咒不会升级自愈。七宝琉璃宗不出场。保留全部已发生事实。';
-const proseGuide = [
-  'story 是给玩家读的中文连载小说正文。场景可以迅速推进，但关键选择要有一场看得见的戏。每幕挑一个决定走向的瞬间细写，其余赶路、训练、疗伤和时间跨度用一两句转场。开头直接落到人物做的事、正在承担的风险或一句有来由的话。常规幕约600–1000字，七人觉醒、入学和决赛可适当展开。以情节写完为准。正文不加设定条目、角色轮报、战报小结或下回预告。',
-  '选一到两位当幕关键人物作有限视角。读者只能知道他们眼下所见、所闻和推断；分散开局切换地点时用空行和具体地点或动作区分。七人轮流获得主角视角。根据已有角色卡区分他们的观察习惯、决定、说话方式和避讳；允许误会、沉默和分歧，避免七个人轮流发言表态。给对白一个当下目的，让潜台词留在动作和反应里。',
-  '战斗写清谁在什么位置、用什么办法改变了局势、代价落在谁身上；只写进入当下因果链的魂技和数字。伤势和失去的东西通过行为体现。删掉万能四字词、套路惊叹、夸张比喻和旁白代替读者感动的句子，少用“空气仿佛凝固”“嘴角勾起”“他深知”“命运的齿轮”。用一个可辨认的细节收尾，并给下一节点留下明确的行动方向。',
-  '写法示例（示例独立于本房，不可复用人物、动作或措辞）：\n他把左手藏进袖管，拿右手去系护腕。绳头从齿间滑下来两次。\n“你刚才说能打三场。”\n“是能打。”他把护腕递过去，“你先替我系上。”\n示例只用来展示动作、代价和对白如何同时推动情节。'
-].join('\n');
 const fields=['现代身份与短板','外貌性格与标签','家庭与故乡','武魂能力与克制','修炼与反噬','隐藏天赋','阵营与成长'];
 function string(v,max=1500){if(typeof v!=='string'||!v.trim()||v.length>max)throw Error('字段缺失或过长');return v.trim();}
 export async function nextGroup(room){
@@ -62,7 +56,7 @@ export async function nextGroup(room){
  const tracked=room.group.trackRings || initial;
  const schema=initial?'输出 {story,cards:[{name,spirit,innate,profile:{'+fields.join(',')+'},location,status}]}。profile 每项均为字符串；按给定出身和分工顺序。innate 为7至10的整数，至少两个10。status 写当前目标和状态，先天值是设定档案，故事结束时已完成觉醒，先天魂力就是当前魂力，本幕未获魂环。':'输出 {story,updates:[{id,level,location,status}]}。七人全部更新，status 为截至本章的完整现状（伤势、反噬、目标、魂环及魂骨来源数量），继承旧状态。level 为当前已觉醒魂力整数。';
  const progression=anchor===2?'第一环必须在本幕拿到，结算等级10–19。':anchor===3?'入学时至少23级，至少两环。':anchor===10||anchor===11?'固定三名魂王（53–59级）、四名魂宗（43–49级）。':anchor===12?'收官三名魂王（55–59级）、四名魂宗（45–49级）。':'';
- const data=parseObject(await askModel([{role:'system',content:[legacy ? room.world : premise,rules,schema,progression,proseGuide,'节奏要求：首段承接群聊决定，直接行动。用蒙太奇或明确时间跳跃略过准备、路途和重复交谈。每次必须结算本幕目标，交代胜负、成长或代价，然后以一个通向下一主线节点的结果结束。群聊建议改变解决方式、代价或去向；单纯闲聊不能拖住主线。只有决定产生未了结且影响后续主线的因果时，才可用可选 timelineChange:{kind:insert|rewrite|remove,text} 提议增删改紧接的过渡幕，或用 rewrite 补充下一主线节点的参加者、因果或对手。text 写可结算事件和完成条件。主线原目标仍必须结算。严禁用来延长当前节点。比赛落幕即完结。不得在 story 中公开时间线或修改说明。',tracked&&!initial?'每项 updates 同时提供 rings，数组只包含本幕新增魂环。每项 {years:整数,source:来源,skill:魂技,cost:代价}。优先高血脉、稀有变异或极致属性魂兽，魂技与武魂路线要紧密配合。适配优先且高于常规：第一环450–800年、第二环900–1800年、第三环2500–6000年、第四环7000–16000年、第五环15000–40000年。高年限须有适配和代价，不直接给魂骨。魂环数量随等级自然增加，每跨过一个十级门槛后继续升级前须获得该环。未超过整十级可停在门槛。':'','已有档案的旧房沿用原时间线。新房第二幕魂力最多十级，第三幕须达到十级并各自取得第一魂环。允许通过时间跳跃体现修炼、猎魂和实战积累，等级不倒退；冲级与赛事按给定目标区间。七个出身和七个分工按照对应槽位不可交换。每张卡写出武魂品级、属性、专属能力、压制对象与被克制点。仅输出有效JSON。story 用中文分段写成本幕完整经历，回应群聊与反馈并推进到指定节点。不得代替玩家改写过去。'].join('\n')},{role:'user',content:JSON.stringify({本幕:scene,节点:anchor,延续的后果:consequence,剩余计划:timeline.slice(turn+1),出身:origins,分工:roles,档案:cards,前情:room.group.history.map((s,i,history)=>i===history.length-1?s:s.slice(-450)),最近群聊:room.messages.slice(-22),近期反馈:room.group.feedback.slice(-8)})}],150000));
+ const data=parseObject(await askModel([{role:'system',content:[legacy ? room.world : premise,rules,schema,progression,'节奏要求：首段承接群聊决定，直接行动。用蒙太奇或明确时间跳跃略过准备、路途和重复交谈。每次必须结算本幕目标，交代胜负、成长或代价，然后以一个通向下一主线节点的结果结束。群聊建议改变解决方式、代价或去向；单纯闲聊不能拖住主线。只有决定产生未了结且影响后续主线的因果时，才可用可选 timelineChange:{kind:insert|rewrite|remove,text} 提议增删改紧接的过渡幕，或用 rewrite 补充下一主线节点的参加者、因果或对手。text 写可结算事件和完成条件。主线原目标仍必须结算。严禁用来延长当前节点。比赛落幕即完结。不得在 story 中公开时间线或修改说明。',tracked&&!initial?'每项 updates 同时提供 rings，数组只包含本幕新增魂环。每项 {years:整数,source:来源,skill:魂技,cost:代价}。优先高血脉、稀有变异或极致属性魂兽，魂技与武魂路线要紧密配合。适配优先且高于常规：第一环450–800年、第二环900–1800年、第三环2500–6000年、第四环7000–16000年、第五环15000–40000年。高年限须有适配和代价，不直接给魂骨。魂环数量随等级自然增加，每跨过一个十级门槛后继续升级前须获得该环。未超过整十级可停在门槛。':'','已有档案的旧房沿用原时间线。新房第二幕魂力最多十级，第三幕须达到十级并各自取得第一魂环。允许通过时间跳跃体现修炼、猎魂和实战积累，等级不倒退；冲级与赛事按给定目标区间。七个出身和七个分工按照对应槽位不可交换。每张卡写出武魂品级、属性、专属能力、压制对象与被克制点。仅输出有效JSON。story 用中文分段写成本幕完整经历，回应群聊与反馈并推进到指定节点。不得代替玩家改写过去。'].join('\n')},{role:'user',content:JSON.stringify({本幕:scene,节点:anchor,延续的后果:consequence,剩余计划:timeline.slice(turn+1),出身:origins,分工:roles,档案:cards,前情:room.group.history.map(s=>s.slice(-450)),最近群聊:room.messages.slice(-22),近期反馈:room.group.feedback.slice(-8)})}],150000));
  const story=string(data.story,5000);
  let result;
  if(initial){

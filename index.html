@@ -29,7 +29,7 @@ label{display:block;margin:12px 0 6px;color:var(--muted)}input,textarea,button{f
 <main>
 <section class="lobby" id="lobby">
 <h1 id="welcome">组一桌吧</h1><p id="intro">建一个房间，发链接邀请同学加入。</p>
-<section><h2>玩家账号</h2><p id="who"></p><form id="auth"><label for="accountName">账号</label><input id="accountName" autocomplete="username" required><label for="password">密码（至少 10 字符）</label><input id="password" type="password" autocomplete="current-password" required><button value="login">登录</button><button value="register">注册</button></form><div id="myRooms"></div></section><form id="entry"><div id="presetField"><label for="preset">世界观</label><select id="preset"><option value="saga" selected>七人同行 · 九环终战（75幕）</option><option value="shrek">斗罗大陆 · 史莱克同期新生</option><option value="awakening">六岁觉醒 · 十六幕成长传奇</option><option value="legend">史莱克传奇 · 五幕爽文短篇</option><option value="group">七人异界群聊 · 从觉醒到魂师大赛</option><option value="custom">自定义世界</option></select></div><div id="sagaNames"><label for="names">七位主角姓名（按出身顺序，可改）</label><input id="names" value="陆沉毅 玉惊然 雪闻凯 戴景劼 独孤荣 叶景炜 顾遥天"></div><div id="titleField"><label for="title">房间名称</label><input id="title" maxlength="40" required></div><label for="name">你的昵称</label><input id="name" maxlength="20" required><button id="enter">创建房间</button></form>
+<section><h2>玩家账号</h2><p id="who"></p><form id="auth"><label for="accountName">账号</label><input id="accountName" autocomplete="username" required><label for="password">密码（至少 10 字符）</label><input id="password" type="password" autocomplete="current-password" required><button value="login">登录</button><button value="register">注册</button></form><div id="myRooms"></div></section><form id="entry"><div id="presetField"><label for="preset">世界观</label><select id="preset"><option value="saga" selected>七人同行 · 九环终战（100幕）</option><option value="shrek">斗罗大陆 · 史莱克同期新生</option><option value="awakening">六岁觉醒 · 十六幕成长传奇</option><option value="legend">史莱克传奇 · 五幕爽文短篇</option><option value="group">七人异界群聊 · 从觉醒到魂师大赛</option><option value="custom">自定义世界</option></select></div><div id="sagaNames"><label for="names">七位主角姓名（按出身顺序，可改）</label><input id="names" value="陆沉毅 玉惊然 雪闻凯 戴景劼 独孤荣 叶景炜 顾遥天"></div><div id="titleField"><label for="title">房间名称</label><input id="title" maxlength="40" required></div><label for="name">你的昵称</label><input id="name" maxlength="20" required><button id="enter">创建房间</button></form>
 </section>
 <button id="logout" hidden>退出账号</button><div id="room" hidden><button id="bind" hidden>绑定当前旧角色到已登录账号</button><a href="/">返回账号与房间列表</a>
 <button id="deleteRoom" class="secondary" hidden>删除此房间</button>
@@ -184,7 +184,7 @@ function render(state) {
     el('groupCards').replaceChildren(...g.cards.map(c=>{
       const d=document.createElement('details'); d.dataset.id=String(c.id);d.open=opened.has(d.dataset.id);
       d.append(make('summary',c.name+' · '+[c.spirit,c.secondSpirit].filter(Boolean).join(' / ')+' · '+c.role),make('p',c.origin+' ｜ 先天 '+c.innate+' ｜ '+(c.level?c.level+'级':'待觉醒')),make('p',c.location+' ｜ '+c.status));
-      for(const [i,ring] of (c.rings||[]).entries()) d.append(make('p','第'+(i+1)+'环 · '+ring.years+'年 · '+ring.source+' ｜ 魂技：'+ring.skill+' ｜ 代价：'+ring.cost));
+      for(const [i,ring] of (c.rings||[]).entries()) d.append(make('p','第'+(i+1)+'环 · '+ring.years+'年 · '+ring.source+(ring.attribute?'（'+ring.attribute+'）':'')+' ｜ 魂技：'+ring.skill+' ｜ 代价：'+ring.cost));
       for(const [label,text] of Object.entries(c.profile))d.append(make('strong',label),make('p',text));
       return d;
     }));

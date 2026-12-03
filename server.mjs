@@ -272,7 +272,11 @@ export const server = http.createServer(async (req, res) => {
           catch(error){if(!(error instanceof StoryRuleError))throw error;result=await saga.nextGroup(room,{correction:error.message});}
         }else result=await nextGroup(room);
         const latest=JSON.parse(read.get(id).data);
-        if(latest.group.mode==='saga')latest.group.craft=[...(latest.group.craft||[]),result.craft].slice(-3);
+        if(latest.group.mode==='saga'){
+          latest.group.craft=[...(latest.group.craft||[]),result.craft].slice(-3);
+          const note=result.craft.consequence;
+          if(note)latest.group.relationshipNotes=[...(latest.group.relationshipNotes||[]),note].slice(-12);
+        }
         latest.group.cards=result.cards;
         latest.group.timeline=result.timeline;
         latest.group.trackRings=result.trackRings;
